@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-14T22:55:29.419108+00:00",
+  "started_at": "2026-12-21T13:13:25.980410+00:00",
   "sources": {
     "archive_index_entries": 217,
     "archive_index_max_number": 217,
@@ -1049,5 +1049,5 @@
     "hub_or_fallback_link_count": 34,
     "invalid_links": []
   },
-  "finished_at": "2026-12-14T22:57:37.787131+00:00"
+  "finished_at": "2026-12-21T13:15:31.641064+00:00"
 }
