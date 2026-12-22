@@ -8,7 +8,7 @@ from pathlib import Path
 from scraper.audio_enrichment import audio_release_coverage, preserve_verified_audio_releases
 from scraper.export import write_catalogue
 from scraper.http import SourceAccessError, SourceClient
-from scraper.merge import merge_records
+from scraper.merge import merge_incremental_records
 from scraper.sources.archive import discover_archive_episodes, parse_archive_episode
 from scraper.sources.official import SUPPLEMENTAL_DETAIL_URLS, discover_official_episodes
 from scraper.validate import find_number_gaps, listening_link_coverage, validate_catalogue
@@ -45,8 +45,17 @@ def main() -> int:
         archive_entries = discover_archive_episodes(client)
         report["sources"]["archive_index_entries"] = len(archive_entries)
         report["sources"]["archive_index_max_number"] = max((entry["number"] for entry in archive_entries), default=0)
+        existing_numbers = {
+            int(item["number"]) for item in previous_episodes
+            if isinstance(item, dict) and isinstance(item.get("number"), int)
+        }
+        new_archive_entries = [
+            entry for entry in archive_entries if entry["number"] not in existing_numbers
+        ]
+        report["existing_episode_count"] = len(existing_numbers)
+        report["already_scraped_entries_skipped"] = len(archive_entries) - len(new_archive_entries)
         archive_records = []
-        for entry in archive_entries:
+        for entry in new_archive_entries:
             try:
                 if entry["number"] <= 206 and "serie/folge-" in entry["source_url"]:
                     archive_records.append(parse_archive_episode(client, entry))
@@ -89,21 +98,34 @@ def main() -> int:
                     })
 
         official_diagnostics: list[dict] = []
-        official_records = discover_official_episodes(client, diagnostics=official_diagnostics)
+        official_observed_numbers: set[int] = set()
+        official_records = discover_official_episodes(
+            client,
+            diagnostics=official_diagnostics,
+            exclude_numbers=existing_numbers,
+            observed_numbers=official_observed_numbers,
+        )
         report["sources"]["official_records"] = len(official_records)
+        report["sources"]["official_observed_records"] = len(official_observed_numbers)
         report["sources"]["official_detail_fallback_records"] = sum(
             1 for item in official_records
             if any(source.get("url") in SUPPLEMENTAL_DETAIL_URLS.values() for source in item.get("sources", []))
         )
-        report["sources"]["official_max_number"] = max((item["number"] for item in official_records), default=0)
+        report["sources"]["official_max_number"] = max(official_observed_numbers, default=0)
         report["sources"]["official_rejected_records"] = official_diagnostics
         report["sources"]["official_rejected_count"] = len(official_diagnostics)
         report["sources"]["archive_detail_records"] = len(archive_records)
 
         archive_records.sort(key=lambda item: item["number"])
         official_records.sort(key=lambda item: item["number"])
-        combined = archive_records + official_records
-        episodes, conflicts = merge_records(combined)
+        incoming_records = archive_records + official_records
+        episodes, conflicts = merge_incremental_records(previous_episodes, incoming_records)
+        new_episode_numbers = sorted(
+            {item["number"] for item in episodes}
+            - {item["number"] for item in previous_episodes}
+        )
+        report["new_episode_count"] = len(new_episode_numbers)
+        report["new_episode_numbers"] = new_episode_numbers
         report["conflicts"] = conflicts
         report["audio_release_preservation_conflicts"] = preserve_verified_audio_releases(episodes, previous_episodes)
         report["audio_release_coverage"] = audio_release_coverage(episodes)
@@ -122,7 +144,10 @@ def main() -> int:
         if report["gaps"]:
             raise RuntimeError(f"Unexplained numbering gaps detected: {report['gaps']}. Refusing to publish an incomplete catalogue.")
 
+        new_episode_number_set = set(new_episode_numbers)
         for episode in episodes:
+            if episode["number"] not in new_episode_number_set:
+                continue
             episode["last_checked"] = now
             for source in episode["sources"]:
                 source.setdefault("retrieved_at", now)
@@ -134,11 +159,17 @@ def main() -> int:
         if conflicts:
             report["warnings"].append(f"Conflicting titles detected for {len(conflicts)} episode number(s); first source value retained.")
 
-        write_catalogue(episodes, DATA_DIR)
+        if new_episode_numbers:
+            write_catalogue(episodes, DATA_DIR)
+        else:
+            print("No new episodes found. Existing catalogue records were left untouched.")
         report["success"] = True
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
         REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        print(f"Published {len(episodes)} episode records. Conflicts: {len(conflicts)}.")
+        print(
+            f"Catalogue contains {len(episodes)} episode records; "
+            f"added {len(new_episode_numbers)} new episode(s). Conflicts: {len(conflicts)}."
+        )
         return 0
     except Exception as exc:
         report["fatal_error"] = str(exc)
