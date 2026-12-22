@@ -314,8 +314,13 @@ def parse_official_detail_page(client: SourceClient, number: int, url: str) -> d
     return record
 
 
-def discover_official_episodes(client: SourceClient, max_pages: int = 30, diagnostics: list[dict] | None = None) -> list[dict]:
+def discover_official_episodes(
+    client: SourceClient, max_pages: int = 30, diagnostics: list[dict] | None = None,
+    exclude_numbers: set[int] | None = None, observed_numbers: set[int] | None = None,
+) -> list[dict]:
     records: dict[tuple[int, str], dict] = {}
+    excluded = exclude_numbers or set()
+    observed = observed_numbers if observed_numbers is not None else set()
     empty_pages = 0
     for page in range(max_pages):
         page_records = parse_official_page(client, page, diagnostics)
@@ -326,14 +331,16 @@ def discover_official_episodes(client: SourceClient, max_pages: int = 30, diagno
             continue
         empty_pages = 0
         for record in page_records:
-            records[(record["number"], record["title"])] = record
+            observed.add(record["number"])
+            if record["number"] not in excluded:
+                records[(record["number"], record["title"])] = record
 
     # A few regular episodes are absent from the listing grid but have verified
     # first-party product pages. Fetch these only when the listing has no record
     # for that episode; keep the completeness guard active if a fallback fails.
-    existing_numbers = {record["number"] for record in records.values()}
+    existing_numbers = observed | {record["number"] for record in records.values()}
     for number, url in SUPPLEMENTAL_DETAIL_URLS.items():
-        if number not in existing_numbers:
+        if number not in existing_numbers and number not in excluded:
             record = parse_official_detail_page(client, number, url)
             records[(record["number"], record["title"])] = record
     return list(records.values())
