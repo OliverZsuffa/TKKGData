@@ -1,15 +1,6 @@
-name: Update TKKG dataset
+name: Find new TKKG episodes
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scraper/**"
-      - "schemas/**"
-      - "tests/**"
-      - "requirements.txt"
-      - "pyproject.toml"
-      - ".github/workflows/update-catalogue.yml"
   workflow_dispatch:
   schedule:
     - cron: "23 5 * * 1"
