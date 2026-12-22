@@ -64,7 +64,7 @@ jobs:
               report_path.write_text(json.dumps({
                   "mode": "automatic", "selected_numbers": [], "verified": [],
                   "failures": [], "known_unavailable": [],
-              }, indent=2) + "\\n", encoding="utf-8")
+              }, indent=2) + "\n", encoding="utf-8")
               raise SystemExit(0)
 
           command = [sys.executable, "-m", "scraper.audio_enrichment"]
@@ -85,7 +85,7 @@ jobs:
               print("Audio discovery did not produce a report. Keeping all targets pending.")
 
           pending_path.write_text(
-              json.dumps(sorted(unresolved), indent=2) + "\\n", encoding="utf-8"
+              json.dumps(sorted(unresolved), indent=2) + "\n", encoding="utf-8"
           )
           if result.returncode:
               raise SystemExit(result.returncode)
