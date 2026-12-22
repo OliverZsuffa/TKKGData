@@ -29,7 +29,67 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Run scraper
+        id: scrape
         run: python -m scraper.run
+      - name: Automatically discover Spotify and YouTube Music sources for new episodes
+        id: audio
+        continue-on-error: true
+        env:
+          NEW_EPISODE_NUMBERS: ${{ steps.scrape.outputs.new_episode_numbers }}
+        run: |
+          pip install -r requirements-audio.txt
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          pending_path = Path("data/audio-discovery-pending.json")
+          report_path = Path("data/automatic-audio-discovery-report.json")
+          try:
+              pending = {int(value) for value in json.loads(pending_path.read_text(encoding="utf-8"))}
+          except FileNotFoundError:
+              pending = set()
+          except (ValueError, TypeError, json.JSONDecodeError) as exc:
+              raise SystemExit(f"Invalid audio discovery pending queue: {exc}")
+
+          new_numbers = {
+              int(value) for value in os.environ.get("NEW_EPISODE_NUMBERS", "").split(",")
+              if value.strip()
+          }
+          targets = sorted(pending | new_numbers)
+          if not targets:
+              print("No new episodes or pending audio discoveries. Skipping audio discovery.")
+              report_path.write_text(json.dumps({
+                  "mode": "automatic", "selected_numbers": [], "verified": [],
+                  "failures": [], "known_unavailable": [],
+              }, indent=2) + "\\n", encoding="utf-8")
+              raise SystemExit(0)
+
+          command = [sys.executable, "-m", "scraper.audio_enrichment"]
+          for number in targets:
+              command.extend(["--episode", str(number)])
+          command.extend(["--limit", str(len(targets)), "--write", "--report", str(report_path)])
+          result = subprocess.run(command, check=False)
+
+          unresolved = set(targets)
+          if report_path.exists():
+              report = json.loads(report_path.read_text(encoding="utf-8"))
+              unresolved = {int(item["number"]) for item in report.get("failures", [])}
+              print(
+                  f"Automatic audio discovery: {len(report.get('verified', []))} verified, "
+                  f"{len(unresolved)} unresolved."
+              )
+          else:
+              print("Audio discovery did not produce a report. Keeping all targets pending.")
+
+          pending_path.write_text(
+              json.dumps(sorted(unresolved), indent=2) + "\\n", encoding="utf-8"
+          )
+          if result.returncode:
+              raise SystemExit(result.returncode)
+          PY
       - name: Validate output
         run: |
           python -m unittest discover -s tests -v
@@ -61,7 +121,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/episodes.json data/episodes.csv data/dataset-metadata.json data/scrape-report.json
+          git add data/episodes.json data/episodes.csv data/dataset-metadata.json data/scrape-report.json data/audio-discovery-pending.json data/automatic-audio-discovery-report.json
           if ! git diff --cached --quiet; then
             git commit -m "data: refresh TKKG dataset"
             git pull --rebase origin main
