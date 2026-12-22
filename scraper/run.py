@@ -166,6 +166,10 @@ def main() -> int:
         report["success"] = True
         report["finished_at"] = datetime.now(timezone.utc).isoformat()
         REPORT_PATH.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        github_output = __import__("os").environ.get("GITHUB_OUTPUT")
+        if github_output:
+            with Path(github_output).open("a", encoding="utf-8") as handle:
+                handle.write("new_episode_numbers=" + ",".join(str(number) for number in new_episode_numbers) + "\n")
         print(
             f"Catalogue contains {len(episodes)} episode records; "
             f"added {len(new_episode_numbers)} new episode(s). Conflicts: {len(conflicts)}."
