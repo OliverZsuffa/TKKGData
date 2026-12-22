@@ -31,13 +31,15 @@ jobs:
       - name: Run scraper
         id: scrape
         run: python -m scraper.run
+      - name: Install audio discovery dependencies
+        continue-on-error: true
+        run: pip install -r requirements-audio.txt
       - name: Automatically discover Spotify and YouTube Music sources for new episodes
         id: audio
         continue-on-error: true
         env:
           NEW_EPISODE_NUMBERS: ${{ steps.scrape.outputs.new_episode_numbers }}
         run: |
-          pip install -r requirements-audio.txt
           python - <<'PY'
           import json
           import os
@@ -67,6 +69,9 @@ jobs:
               }, indent=2) + "\n", encoding="utf-8")
               raise SystemExit(0)
 
+          pending_path.write_text(
+              json.dumps(sorted(targets), indent=2) + "\\n", encoding="utf-8"
+          )
           command = [sys.executable, "-m", "scraper.audio_enrichment"]
           for number in targets:
               command.extend(["--episode", str(number)])
