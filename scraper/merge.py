@@ -54,3 +54,13 @@ def merge_records(records: list[dict]) -> tuple[list[dict], list[dict]]:
                 if item not in current[field]:
                     current[field].append(deepcopy(item))
     return [by_number[key] for key in sorted(by_number)], conflicts
+
+
+def merge_incremental_records(existing_records: list[dict], incoming_records: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Append newly discovered episodes without changing previously stored records."""
+    existing_numbers = {item["number"] for item in existing_records}
+    new_records = [item for item in incoming_records if item["number"] not in existing_numbers]
+    additions, conflicts = merge_records(new_records)
+    combined = deepcopy(existing_records) + additions
+    combined.sort(key=lambda item: item["number"])
+    return combined, conflicts
